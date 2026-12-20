@@ -10,8 +10,8 @@ jobs:
   build-aab:
     runs-on: ubuntu-latest
     env:
-      VERSION_CODE: "289"
-      VERSION_NAME: "1.0.289"
+      VERSION_CODE: "290"
+      VERSION_NAME: "1.0.290"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -81,6 +81,24 @@ jobs:
         run: |
           test -n "$ANDROID_KEYSTORE_BASE64"
           node scripts/prepare-capacitor-android.mjs
+
+      - name: Remove AD_ID permission from manifest
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          p = pathlib.Path('android/app/src/main/AndroidManifest.xml')
+          s = p.read_text()
+          s = re.sub(r'\s*<uses-permission[^>]*com\.google\.android\.gms\.permission\.AD_ID[^>]*/>', '', s)
+          if 'xmlns:tools' not in s:
+              s = s.replace('<manifest', '<manifest xmlns:tools="http://schemas.android.com/tools"', 1)
+          entry = '    <uses-permission android:name="com.google.android.gms.permission.AD_ID" tools:node="remove" />\n'
+          s = s.replace('</manifest>', entry + '</manifest>', 1)
+          p.write_text(s)
+          print(entry.strip())
+          PY
+          grep -F 'com.google.android.gms.permission.AD_ID' android/app/src/main/AndroidManifest.xml
+          grep -F 'tools:node="remove"' android/app/src/main/AndroidManifest.xml
+          grep -F 'xmlns:tools="http://schemas.android.com/tools"' android/app/src/main/AndroidManifest.xml
 
       - name: Build signed AAB
         working-directory: android
