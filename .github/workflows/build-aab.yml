@@ -10,8 +10,8 @@ jobs:
   build-aab:
     runs-on: ubuntu-latest
     env:
-      VERSION_CODE: "288"
-      VERSION_NAME: "1.0.288"
+      VERSION_CODE: "289"
+      VERSION_NAME: "1.0.289"
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -54,15 +54,21 @@ jobs:
       - name: Sync Capacitor Android
         run: npx cap sync android
 
-      - name: Raise minSdkVersion to 24
+      - name: Set Android SDK versions (min 24, target 36, compile 36)
         run: |
           if [ -f android/variables.gradle ]; then
             perl -i -pe 's/(minSdkVersion\s*=\s*)\d+/${1}24/' android/variables.gradle
-            grep -n "minSdkVersion" android/variables.gradle
+            perl -i -pe 's/(targetSdkVersion\s*=\s*)\d+/${1}36/' android/variables.gradle
+            perl -i -pe 's/(compileSdkVersion\s*=\s*)\d+/${1}36/' android/variables.gradle
+            grep -n "SdkVersion" android/variables.gradle
             grep -Eq 'minSdkVersion[[:space:]]*=[[:space:]]*24' android/variables.gradle
+            grep -Eq 'targetSdkVersion[[:space:]]*=[[:space:]]*36' android/variables.gradle
+            grep -Eq 'compileSdkVersion[[:space:]]*=[[:space:]]*36' android/variables.gradle
           else
             perl -i -pe 's/(minSdk(?:Version)?\s*=?\s*)\d+/${1}24/' android/app/build.gradle
-            grep -n "minSdk" android/app/build.gradle
+            perl -i -pe 's/(targetSdk(?:Version)?\s*=?\s*)\d+/${1}36/' android/app/build.gradle
+            perl -i -pe 's/(compileSdk(?:Version)?\s*=?\s*)\d+/${1}36/' android/app/build.gradle
+            grep -n "Sdk" android/app/build.gradle
           fi
 
       - name: Prepare signed Android release
