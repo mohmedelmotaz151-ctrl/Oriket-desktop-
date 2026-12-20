@@ -1,0 +1,84 @@
+name: Build signed AAB
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-aab:
+    runs-on: ubuntu-latest
+    env:
+      VERSION_CODE: "288"
+      VERSION_NAME: "1.0.288"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Prepare Capacitor Android config
+        run: npm run android:prepare
+
+      - name: Build web app
+        run: npm run build
+
+      - name: Add Android platform if missing
+        run: |
+          if [ ! -d android ]; then
+            npx cap add android
+          fi
+
+      - name: Sync Capacitor Android
+        run: npx cap sync android
+
+      - name: Raise minSdkVersion to 24
+        run: |
+          if [ -f android/variables.gradle ]; then
+            perl -i -pe 's/(minSdkVersion\s*=\s*)\d+/${1}24/' android/variables.gradle
+            grep -n "minSdkVersion" android/variables.gradle
+            grep -Eq 'minSdkVersion[[:space:]]*=[[:space:]]*24' android/variables.gradle
+          else
+            perl -i -pe 's/(minSdk(?:Version)?\s*=?\s*)\d+/${1}24/' android/app/build.gradle
+            grep -n "minSdk" android/app/build.gradle
+          fi
+
+      - name: Prepare signed Android release
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEYSTORE_TYPE: ${{ secrets.ANDROID_KEYSTORE_TYPE }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64"
+          node scripts/prepare-capacitor-android.mjs
+
+      - name: Build signed AAB
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew bundleRelease
+
+      - name: Upload AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: oriket-desktop-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
