@@ -1,0 +1,81 @@
+name: Build Oriket Desktop AAB for Google Play
+
+on:
+  push:
+    branches: [ build/google-play-aab ]
+    paths:
+      - '.github/workflows/build-google-play-aab.yml'
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Version code greater than every previously uploaded Play bundle (optional)'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install Android SDK platform
+        run: |
+          SDKMANAGER=$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort | tail -n 1)
+          test -x "$SDKMANAGER"
+          "$SDKMANAGER" "platforms;android-36" "build-tools;36.0.0"
+      - name: Set Android version
+        env:
+          REQUESTED_VERSION: ${{ inputs.version_code }}
+        run: |
+          VERSION_CODE="${REQUESTED_VERSION:-$((286 + GITHUB_RUN_NUMBER))}"
+          [[ "$VERSION_CODE" =~ ^[1-9][0-9]{0,9}$ ]] && (( VERSION_CODE > 286 && VERSION_CODE <= 2100000000 ))
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          echo "VERSION_NAME=1.0.$VERSION_CODE" >> "$GITHUB_ENV"
+      - name: Build web app and generate Android project
+        run: |
+          npm install --no-audit --no-fund
+          npm run android:prepare
+          npm run build
+          npx cap add android
+          npx cap sync android
+      - name: Build release AAB with original upload key
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_TYPE: ${{ secrets.ANDROID_KEYSTORE_TYPE }}
+        run: |
+          test -n "$ANDROID_KEYSTORE_BASE64" || { echo "::error::Missing original ANDROID_KEYSTORE_BASE64 secret. No replacement key will be generated."; exit 1; }
+          test -n "$ANDROID_KEYSTORE_PASSWORD" || { echo "::error::Missing ANDROID_KEYSTORE_PASSWORD secret."; exit 1; }
+          node scripts/prepare-capacitor-android.mjs
+          cd android
+          chmod +x gradlew
+          ./gradlew --no-daemon bundleRelease
+      - name: Verify signed AAB
+        run: |
+          mkdir -p release
+          AAB="release/Oriket-Desktop-$VERSION_NAME.aab"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$AAB"
+          unzip -tq "$AAB"
+          LC_ALL=C jarsigner -verify "$AAB" | tee /tmp/aab-signature.txt
+          grep -F 'jar verified.' /tmp/aab-signature.txt
+          keytool -printcert -jarfile "$AAB"
+          sha256sum "$AAB"
+      - name: Upload signed AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: Oriket-Desktop-${{ env.VERSION_NAME }}-AAB
+          path: release/*.aab
+          if-no-files-found: error
+          retention-days: 30
